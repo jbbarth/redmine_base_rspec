@@ -40,6 +40,26 @@ module AssertSelectRoot
   end
 end
 
+# Chrome >= 158 rejects the "*" origin that Capybara 3.40.0 passes to Storage.clearDataForOrigin
+# when resetting sessions (https://github.com/teamcapybara/capybara/issues/2865)
+require 'capybara/selenium/driver'
+if Gem::Version.new(Capybara::VERSION) <= Gem::Version.new('3.40.0')
+  module ClearStorageWithoutWildcardOrigin
+    private
+
+    def execute_cdp(cmd, params = {})
+      return super unless cmd == 'Storage.clearDataForOrigin' && params[:origin] == '*'
+
+      types = params[:storageTypes].to_s.split(',')
+      super('Network.clearBrowserCookies') if types.delete('cookies')
+
+      origin = Capybara.current_session.server&.base_url
+      super(cmd, params.merge(origin: origin, storageTypes: types.join(','))) if origin && types.any?
+    end
+  end
+  Capybara::Selenium::Driver::ChromeDriver.prepend(ClearStorageWithoutWildcardOrigin)
+end
+
 # rspec base config
 RSpec.configure do |config|
   config.mock_with :rspec
